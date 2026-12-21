@@ -48,7 +48,10 @@ function App() {
   const [lugar, setLugar] = useState('')
   const [hora, setHora] = useState('')
 
-  // CLUBES CONECTADOS A SUPABASE
+  // USUARIO
+  const [usuario, setUsuario] = useState(null)
+
+  // CLUBES
   const [clubes, setClubes] = useState(clubesIniciales)
   const [misClubes, setMisClubes] = useState([])
   const [solicitudes, setSolicitudes] = useState([])
@@ -72,9 +75,9 @@ function App() {
   const [lugarVehiculo, setLugarVehiculo] = useState('')
   const [fotoVehiculo, setFotoVehiculo] = useState('')
 
-  // JUNTAS
-  const [juntas, setJuntas] = useState(() => leerGuardado('fm_juntas'))
-  const [juntasUnidas, setJuntasUnidas] = useState(() => leerGuardado('fm_juntas_unidas'))
+  // JUNTAS ONLINE
+  const [juntas, setJuntas] = useState([])
+  const [juntasUnidas, setJuntasUnidas] = useState([])
   const [ubicacionSeleccionada, setUbicacionSeleccionada] = useState(null)
   const [mostrarFormularioJunta, setMostrarFormularioJunta] = useState(false)
   const [verTren, setVerTren] = useState('Sí')
@@ -84,8 +87,36 @@ function App() {
   const [horaJunta, setHoraJunta] = useState('15:00')
   const [lugarJunta, setLugarJunta] = useState('')
   const [confirmoLugar, setConfirmoLugar] = useState(false)
+  const [cargandoJuntas, setCargandoJuntas] = useState(true)
+  const [errorJuntas, setErrorJuntas] = useState('')
 
-  // CARGAR COMUNIDADES DESDE SUPABASE
+  // CONOCER SI HAY UNA SESIÓN ACTIVA
+  useEffect(() => {
+    let activo = true
+
+    async function cargarUsuario() {
+      const { data } = await supabase.auth.getUser()
+
+      if (activo) {
+        setUsuario(data?.user || null)
+      }
+    }
+
+    cargarUsuario()
+
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        setUsuario(session?.user || null)
+      }
+    )
+
+    return () => {
+      activo = false
+      listener.subscription.unsubscribe()
+    }
+  }, [])
+
+  // CARGAR CLUBES
   async function cargarClubes() {
     const { data, error } = await supabase
       .from('clubes')
@@ -120,9 +151,7 @@ function App() {
           schema: 'public',
           table: 'clubes'
         },
-        () => {
-          cargarClubes()
-        }
+        () => cargarClubes()
       )
       .subscribe()
 
@@ -131,19 +160,89 @@ function App() {
     }
   }, [])
 
+  // CARGAR JUNTAS DESDE SUPABASE
+  async function cargarJuntas() {
+    const { data, error } = await supabase
+      .from('juntas')
+      .select('*')
+      .order('created_at', { ascending: false })
+
+    if (error) {
+      console.error('Error cargando juntas:', error)
+      setErrorJuntas(error.message)
+      setCargandoJuntas(false)
+      return
+    }
+
+    const convertidas = (data || []).map(junta => ({
+      id: junta.id,
+      lat: Number(junta.lat),
+      lng: Number(junta.lng),
+      verTren: junta.ver_tren ? 'Sí' : 'No',
+      servicio: junta.servicio || '',
+      publica: junta.publica === true,
+      fecha: junta.fecha,
+      hora: junta.hora,
+      lugar: junta.lugar,
+      created_by: junta.created_by
+    }))
+
+    setJuntas(convertidas)
+    setErrorJuntas('')
+    setCargandoJuntas(false)
+  }
+
+  // CARGAR LAS SOLICITUDES DEL USUARIO
+  async function cargarSolicitudes() {
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+      setJuntasUnidas([])
+      return
+    }
+
+    const { data, error } = await supabase
+      .from('solicitudes_juntas')
+      .select('junta_id')
+      .eq('user_id', user.id)
+
+    if (error) {
+      console.error('Error cargando solicitudes:', error)
+      return
+    }
+
+    setJuntasUnidas((data || []).map(item => item.junta_id))
+  }
+
+  // CARGA INICIAL Y ACTUALIZACIONES AUTOMÁTICAS
+  useEffect(() => {
+    cargarJuntas()
+
+    const canal = supabase
+      .channel('cambios-juntas-ferromeet')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'juntas'
+        },
+        () => cargarJuntas()
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(canal)
+    }
+  }, [])
+
+  useEffect(() => {
+    cargarSolicitudes()
+  }, [usuario])
+
   function guardarColeccion(datos) {
     setColeccion(datos)
     localStorage.setItem('fm_coleccion', JSON.stringify(datos))
-  }
-
-  function guardarJuntas(datos) {
-    setJuntas(datos)
-    localStorage.setItem('fm_juntas', JSON.stringify(datos))
-  }
-
-  function guardarJuntasUnidas(datos) {
-    setJuntasUnidas(datos)
-    localStorage.setItem('fm_juntas_unidas', JSON.stringify(datos))
   }
 
   function publicar(e) {
@@ -161,7 +260,7 @@ function App() {
     setSeccion('Avistamientos')
   }
 
-  // CREAR COMUNIDAD EN SUPABASE
+  // CREAR CLUB
   async function crearClub(e) {
     e.preventDefault()
 
@@ -237,6 +336,7 @@ function App() {
     ))
   }
 
+  // COLECCIÓN
   function agregarVehiculo(e) {
     e.preventDefault()
 
@@ -264,6 +364,7 @@ function App() {
     setMostrarAgregar(false)
   }
 
+  // SELECCIONAR UBICACIÓN PARA UNA JUNTA
   function seleccionarUbicacion(coords) {
     setUbicacionSeleccionada(coords)
     setMostrarFormularioJunta(true)
@@ -276,7 +377,8 @@ function App() {
     setConfirmoLugar(false)
   }
 
-  function crearJunta(e) {
+  // CREAR JUNTA ONLINE
+  async function crearJunta(e) {
     e.preventDefault()
 
     if (!ubicacionSeleccionada || !fechaJunta || !lugarJunta.trim()) {
@@ -294,11 +396,20 @@ function App() {
       return
     }
 
-    const nueva = {
-      id: Date.now(),
+    const { data: { user }, error: errorUsuario } =
+      await supabase.auth.getUser()
+
+    if (errorUsuario || !user) {
+      alert('Necesitas iniciar sesión para publicar una junta.')
+      setSeccion('Perfil')
+      return
+    }
+
+    const nuevaJunta = {
+      created_by: user.id,
       lat: ubicacionSeleccionada.lat,
       lng: ubicacionSeleccionada.lng,
-      verTren,
+      ver_tren: verTren === 'Sí',
       servicio: verTren === 'Sí' ? servicioJunta.trim() : 'No aplica',
       publica: publicaJunta === 'Sí',
       fecha: fechaJunta,
@@ -306,28 +417,84 @@ function App() {
       lugar: lugarJunta.trim()
     }
 
-    guardarJuntas([nueva, ...juntas])
-    setMostrarFormularioJunta(false)
-    setUbicacionSeleccionada(null)
-    setSeccion('Juntas')
-    alert('¡Junta creada!')
-  }
+    const { error } = await supabase
+      .from('juntas')
+      .insert(nuevaJunta)
 
-  function solicitarUnirse(id) {
-    if (juntasUnidas.includes(id)) {
-      alert('Ya has solicitado unirte a esta junta.')
+    if (error) {
+      console.error('Error publicando junta:', error)
+      alert('No se pudo publicar la junta: ' + error.message)
       return
     }
 
-    guardarJuntasUnidas([...juntasUnidas, id])
-    alert('Solicitud registrada en este dispositivo.')
+    await cargarJuntas()
+
+    setMostrarFormularioJunta(false)
+    setUbicacionSeleccionada(null)
+    setSeccion('Juntas')
+
+    alert('¡Junta publicada online!')
   }
 
-  function eliminarJunta(id) {
+  // SOLICITAR UNIRSE A UNA JUNTA
+  async function solicitarUnirse(id) {
+    const { data: { user }, error: errorUsuario } =
+      await supabase.auth.getUser()
+
+    if (errorUsuario || !user) {
+      alert('Necesitas iniciar sesión para solicitar unirte.')
+      setSeccion('Perfil')
+      return
+    }
+
+    const { error } = await supabase
+      .from('solicitudes_juntas')
+      .insert({
+        junta_id: id,
+        user_id: user.id,
+        estado: 'pending'
+      })
+
+    if (error) {
+      if (error.code === '23505') {
+        alert('Ya tienes una solicitud registrada.')
+      } else {
+        console.error('Error enviando solicitud:', error)
+        alert('No se pudo enviar la solicitud: ' + error.message)
+      }
+      return
+    }
+
+    setJuntasUnidas(prev => [...prev, id])
+    alert('¡Solicitud enviada al organizador!')
+  }
+
+  // ELIMINAR SOLO LAS JUNTAS PROPIAS
+  async function eliminarJunta(id) {
     if (!confirm('¿Eliminar esta junta?')) return
 
-    guardarJuntas(juntas.filter(j => j.id !== id))
-    guardarJuntasUnidas(juntasUnidas.filter(juntaId => juntaId !== id))
+    const { data: { user }, error: errorUsuario } =
+      await supabase.auth.getUser()
+
+    if (errorUsuario || !user) {
+      alert('Necesitas iniciar sesión.')
+      return
+    }
+
+    const { error } = await supabase
+      .from('juntas')
+      .delete()
+      .eq('id', id)
+      .eq('created_by', user.id)
+
+    if (error) {
+      console.error('Error eliminando junta:', error)
+      alert('No se pudo eliminar: ' + error.message)
+      return
+    }
+
+    await cargarJuntas()
+    alert('Junta eliminada.')
   }
 
   const menu = [
@@ -354,7 +521,10 @@ function App() {
     return coincideBusqueda && coincideFiltro
   })
 
-  const juntasPublicas = juntas.filter(j => j.publica)
+  const juntasPublicas = juntas.filter(j => j.publica === true)
+  const misJuntasPrivadas = juntas.filter(
+    j => j.publica === false && j.created_by === usuario?.id
+  )
 
   return (
     <div className="fm-layout">
@@ -568,11 +738,25 @@ function App() {
             <div className="fm-clubs-heading">
               <div>
                 <h2>Juntas disponibles</h2>
-                <p>Selecciona una junta para ver sus detalles y solicitar unirte.</p>
+                <p>Juntas públicas organizadas por la comunidad.</p>
               </div>
             </div>
 
-            {juntasPublicas.length === 0 && (
+            {cargandoJuntas && (
+              <p className="fm-empty">Conectando con las juntas de FerroMeet...</p>
+            )}
+
+            {errorJuntas && (
+              <div className="fm-empty">
+                <h3>No se pudieron cargar las juntas</h3>
+                <p>{errorJuntas}</p>
+                <button className="fm-secondary" onClick={cargarJuntas}>
+                  Reintentar
+                </button>
+              </div>
+            )}
+
+            {!cargandoJuntas && !errorJuntas && juntasPublicas.length === 0 && (
               <p className="fm-empty">
                 Todavía no hay juntas públicas. ¡Puedes crear la primera!
               </p>
@@ -586,45 +770,64 @@ function App() {
                   <p>📅 {junta.fecha}</p>
                   <p>🕒 {junta.hora}</p>
                   <p>🚆 ¿Verán trenes?: {junta.verTren}</p>
-                  {junta.verTren === 'Sí' && <p>🚉 Servicio: {junta.servicio}</p>}
-                  <p>📍 {Number(junta.lat).toFixed(4)}, {Number(junta.lng).toFixed(4)}</p>
+                  {junta.verTren === 'Sí' && (
+                    <p>🚉 Servicio: {junta.servicio}</p>
+                  )}
+                  <p>
+                    📍 {Number(junta.lat).toFixed(4)}, {Number(junta.lng).toFixed(4)}
+                  </p>
 
                   {juntasUnidas.includes(junta.id) ? (
                     <button className="fm-secondary" disabled>
                       Solicitud registrada
                     </button>
                   ) : (
-                    <button className="fm-primary" onClick={() => solicitarUnirse(junta.id)}>
+                    <button
+                      className="fm-primary"
+                      onClick={() => solicitarUnirse(junta.id)}
+                    >
                       Solicitar unirme
                     </button>
                   )}
 
                   <button
                     className="fm-secondary"
-                    onClick={() => setUbicacionSeleccionada({
-                      lat: junta.lat,
-                      lng: junta.lng
-                    })}
+                    onClick={() => {
+                      setUbicacionSeleccionada({
+                        lat: junta.lat,
+                        lng: junta.lng
+                      })
+                      setSeccion('Mapa')
+                    }}
                   >
                     Ver ubicación
                   </button>
 
-                  <button className="fm-delete" onClick={() => eliminarJunta(junta.id)}>
-                    Eliminar
-                  </button>
+                  {usuario && junta.created_by === usuario.id && (
+                    <button
+                      className="fm-delete"
+                      onClick={() => eliminarJunta(junta.id)}
+                    >
+                      Eliminar mi junta
+                    </button>
+                  )}
                 </article>
               ))}
             </div>
 
-            {juntas.some(j => !j.publica) && (
+            {misJuntasPrivadas.length > 0 && (
               <div className="fm-empty">
-                <h3>🔒 Tus juntas privadas</h3>
-                <p>Estas juntas solo aparecen en este navegador por ahora.</p>
-                {juntas.filter(j => !j.publica).map(junta => (
+                <h3>🔒 Mis juntas privadas</h3>
+                <p>Estas juntas solo son visibles para ti.</p>
+
+                {misJuntasPrivadas.map(junta => (
                   <article key={junta.id}>
                     <strong>{junta.lugar}</strong>
                     <p>{junta.fecha} · {junta.hora}</p>
-                    <button className="fm-delete" onClick={() => eliminarJunta(junta.id)}>
+                    <button
+                      className="fm-delete"
+                      onClick={() => eliminarJunta(junta.id)}
+                    >
                       Eliminar
                     </button>
                   </article>
@@ -678,21 +881,37 @@ function App() {
                     onChange={e => setServicioJunta(e.target.value)}
                     placeholder="Ej. Servicio Santiago–Chillán"
                   />
-                  <small>Escribe el servicio según el itinerario oficial. Aún no está conectada la lista de EFE.</small>
+                  <small>
+                    Escribe el servicio según el itinerario oficial.
+                    Aún no está conectada la lista de EFE.
+                  </small>
                 </>
               )}
 
               <label>¿Quieres hacer la junta pública?</label>
-              <select value={publicaJunta} onChange={e => setPublicaJunta(e.target.value)}>
+              <select
+                value={publicaJunta}
+                onChange={e => setPublicaJunta(e.target.value)}
+              >
                 <option value="Sí">Sí, pública</option>
                 <option value="No">No, privada</option>
               </select>
 
               <label>Fecha</label>
-              <input type="date" value={fechaJunta} onChange={e => setFechaJunta(e.target.value)} required />
+              <input
+                type="date"
+                value={fechaJunta}
+                onChange={e => setFechaJunta(e.target.value)}
+                required
+              />
 
               <label>Hora</label>
-              <input type="time" value={horaJunta} onChange={e => setHoraJunta(e.target.value)} required />
+              <input
+                type="time"
+                value={horaJunta}
+                onChange={e => setHoraJunta(e.target.value)}
+                required
+              />
 
               <label className="fm-confirm-label">
                 <input
@@ -704,12 +923,16 @@ function App() {
               </label>
 
               <p className="fm-safety-note">
-                No uses domicilios particulares, vías, andenes restringidos ni terrenos ferroviarios cerrados.
-                Para encuentros con personas que no conoces, prioriza lugares concurridos y ve acompañado
+                No uses domicilios particulares, vías, andenes restringidos ni
+                terrenos ferroviarios cerrados. Para encuentros con personas
+                que no conoces, prioriza lugares concurridos y ve acompañado
                 de un adulto de confianza.
               </p>
 
-              <button className="fm-primary" type="submit">Publicar junta</button>
+              <button className="fm-primary" type="submit">
+                Publicar junta online
+              </button>
+
               <button
                 className="fm-secondary"
                 type="button"
@@ -748,7 +971,7 @@ function App() {
           </section>
         )}
 
-        {/* PUBLICAR */}
+        {/* PUBLICAR AVISTAMIENTO */}
         {seccion === 'Publicar' && (
           <section className="fm-section">
             <h1>Nuevo avistamiento</h1>
@@ -767,7 +990,12 @@ function App() {
                 required
               />
               <label>Hora del avistamiento</label>
-              <input type="time" value={hora} onChange={e => setHora(e.target.value)} required />
+              <input
+                type="time"
+                value={hora}
+                onChange={e => setHora(e.target.value)}
+                required
+              />
               <button className="fm-primary" type="submit">Publicar</button>
             </form>
           </section>
@@ -781,7 +1009,10 @@ function App() {
                 <h1>Mi colección ferroviaria</h1>
                 <p>Registra el material ferroviario que has fotografiado.</p>
               </div>
-              <button className="fm-primary" onClick={() => setMostrarAgregar(!mostrarAgregar)}>
+              <button
+                className="fm-primary"
+                onClick={() => setMostrarAgregar(!mostrarAgregar)}
+              >
                 + Agregar elemento
               </button>
             </div>
@@ -791,7 +1022,10 @@ function App() {
                 <h2>Agregar a mi colección</h2>
 
                 <label>Tipo de material</label>
-                <select value={tipoVehiculo} onChange={e => setTipoVehiculo(e.target.value)}>
+                <select
+                  value={tipoVehiculo}
+                  onChange={e => setTipoVehiculo(e.target.value)}
+                >
                   <option>Locomotora</option>
                   <option>Automotor</option>
                   <option>Coche de pasajeros</option>
@@ -835,8 +1069,15 @@ function App() {
                   placeholder="https://..."
                 />
 
-                <button className="fm-primary" type="submit">Guardar en mi colección</button>
-                <button className="fm-secondary" type="button" onClick={() => setMostrarAgregar(false)}>
+                <button className="fm-primary" type="submit">
+                  Guardar en mi colección
+                </button>
+
+                <button
+                  className="fm-secondary"
+                  type="button"
+                  onClick={() => setMostrarAgregar(false)}
+                >
                   Cancelar
                 </button>
               </form>
@@ -854,7 +1095,9 @@ function App() {
                     {item.lugar && <p>📍 {item.lugar}</p>}
                     <button
                       className="fm-delete"
-                      onClick={() => guardarColeccion(coleccion.filter(c => c.id !== item.id))}
+                      onClick={() =>
+                        guardarColeccion(coleccion.filter(c => c.id !== item.id))
+                      }
                     >
                       Eliminar de mi colección
                     </button>
@@ -864,17 +1107,22 @@ function App() {
             </div>
 
             {coleccion.length === 0 && (
-              <p className="fm-empty">Tu colección está vacía. Agrega tu primer vehículo ferroviario.</p>
+              <p className="fm-empty">
+                Tu colección está vacía. Agrega tu primer vehículo ferroviario.
+              </p>
             )}
           </section>
         )}
 
-        {/* CLUBES CONECTADOS */}
+        {/* CLUBES */}
         {seccion === 'Clubes' && (
           <section className="fm-section">
             {clubSeleccionado ? (
               <div className="fm-club-detail">
-                <button className="fm-back-button" onClick={() => setClubSeleccionado(null)}>
+                <button
+                  className="fm-back-button"
+                  onClick={() => setClubSeleccionado(null)}
+                >
                   ← Volver a los clubes
                 </button>
 
@@ -895,14 +1143,24 @@ function App() {
                 <p>{clubSeleccionado.descripcion}</p>
 
                 {misClubes.includes(clubSeleccionado.id) ? (
-                  <button className="fm-secondary" onClick={() => salirClub(clubSeleccionado)}>
+                  <button
+                    className="fm-secondary"
+                    onClick={() => salirClub(clubSeleccionado)}
+                  >
                     Salir del club
                   </button>
                 ) : solicitudes.includes(clubSeleccionado.id) ? (
-                  <button className="fm-secondary" disabled>Solicitud enviada</button>
+                  <button className="fm-secondary" disabled>
+                    Solicitud enviada
+                  </button>
                 ) : (
-                  <button className="fm-primary" onClick={() => unirseClub(clubSeleccionado)}>
-                    {clubSeleccionado.privacidad === 'Privado' ? 'Solicitar unirse' : 'Unirme al club'}
+                  <button
+                    className="fm-primary"
+                    onClick={() => unirseClub(clubSeleccionado)}
+                  >
+                    {clubSeleccionado.privacidad === 'Privado'
+                      ? 'Solicitar unirse'
+                      : 'Unirme al club'}
                   </button>
                 )}
 
@@ -916,9 +1174,14 @@ function App() {
                 <div className="fm-clubs-heading">
                   <div>
                     <h1>Clubes y comunidades</h1>
-                    <p>Encuentra aficionados con tus mismos intereses ferroviarios.</p>
+                    <p>
+                      Encuentra aficionados con tus mismos intereses ferroviarios.
+                    </p>
                   </div>
-                  <button className="fm-primary" onClick={() => setMostrarCrear(!mostrarCrear)}>
+                  <button
+                    className="fm-primary"
+                    onClick={() => setMostrarCrear(!mostrarCrear)}
+                  >
                     + Crear club
                   </button>
                 </div>
@@ -926,6 +1189,7 @@ function App() {
                 {mostrarCrear && (
                   <form className="fm-form fm-create-club" onSubmit={crearClub}>
                     <h2>Crear una comunidad</h2>
+
                     <label>Nombre del club</label>
                     <input
                       value={nombreClub}
@@ -935,7 +1199,10 @@ function App() {
                     />
 
                     <label>Región</label>
-                    <select value={regionClub} onChange={e => setRegionClub(e.target.value)}>
+                    <select
+                      value={regionClub}
+                      onChange={e => setRegionClub(e.target.value)}
+                    >
                       {[
                         'Todo Chile', 'Arica y Parinacota', 'Tarapacá',
                         'Antofagasta', 'Atacama', 'Coquimbo', 'Valparaíso',
@@ -953,13 +1220,22 @@ function App() {
                     />
 
                     <label>Privacidad</label>
-                    <select value={privacidadClub} onChange={e => setPrivacidadClub(e.target.value)}>
+                    <select
+                      value={privacidadClub}
+                      onChange={e => setPrivacidadClub(e.target.value)}
+                    >
                       <option value="Público">Público</option>
                       <option value="Privado">Privado</option>
                     </select>
 
-                    <button className="fm-primary" type="submit">Crear comunidad</button>
-                    <button className="fm-secondary" type="button" onClick={() => setMostrarCrear(false)}>
+                    <button className="fm-primary" type="submit">
+                      Crear comunidad
+                    </button>
+                    <button
+                      className="fm-secondary"
+                      type="button"
+                      onClick={() => setMostrarCrear(false)}
+                    >
                       Cancelar
                     </button>
                   </form>
@@ -1000,7 +1276,10 @@ function App() {
                             <h3>{club.nombre}</h3>
                             <p>{club.descripcion}</p>
                             <small>👥 {club.miembros} miembros</small>
-                            <button className="fm-primary" onClick={() => setClubSeleccionado(club)}>
+                            <button
+                              className="fm-primary"
+                              onClick={() => setClubSeleccionado(club)}
+                            >
                               Ver comunidad →
                             </button>
                           </div>
@@ -1017,7 +1296,10 @@ function App() {
                           ¡Puedes crear la primera comunidad de FerroMeet!
                         </p>
                         {!mostrarCrear && (
-                          <button className="fm-primary" onClick={() => setMostrarCrear(true)}>
+                          <button
+                            className="fm-primary"
+                            onClick={() => setMostrarCrear(true)}
+                          >
                             + Crear primera comunidad
                           </button>
                         )}
@@ -1035,9 +1317,32 @@ function App() {
           <section className="fm-section">
             <h1>Tu perfil</h1>
             <p>Tu espacio personal dentro de FerroMeet.</p>
-            <p className="fm-empty">
-              El registro y el inicio de sesión estarán disponibles cuando conectemos las cuentas.
-            </p>
+
+            {usuario ? (
+              <div className="fm-empty">
+                <h3>Sesión iniciada</h3>
+                <p>Tu cuenta está conectada.</p>
+                <button
+                  className="fm-secondary"
+                  onClick={async () => {
+                    const { error } = await supabase.auth.signOut()
+                    if (error) {
+                      alert('No se pudo cerrar sesión: ' + error.message)
+                    } else {
+                      setUsuario(null)
+                      setSeccion('Inicio')
+                    }
+                  }}
+                >
+                  Cerrar sesión
+                </button>
+              </div>
+            ) : (
+              <p className="fm-empty">
+                Todavía no has iniciado sesión. El registro y el inicio
+                de sesión están pendientes de conectar.
+              </p>
+            )}
           </section>
         )}
       </main>
