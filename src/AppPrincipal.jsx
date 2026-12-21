@@ -1,8 +1,9 @@
- import { useState } from 'react'
+ 
+import { useState, useEffect } from 'react'
 import './App.css'
 import Mapa from './Mapa'
+import { supabase } from './lib/supabase'
 
-// Sin clubes ficticios: la comunidad comienza vacía.
 const clubesIniciales = []
 
 const fotosChile = [
@@ -47,7 +48,7 @@ function App() {
   const [lugar, setLugar] = useState('')
   const [hora, setHora] = useState('')
 
-  // CLUBES: comienzan vacíos, sin ejemplos ficticios.
+  // CLUBES CONECTADOS A SUPABASE
   const [clubes, setClubes] = useState(clubesIniciales)
   const [misClubes, setMisClubes] = useState([])
   const [solicitudes, setSolicitudes] = useState([])
@@ -59,6 +60,7 @@ function App() {
   const [busquedaClub, setBusquedaClub] = useState('')
   const [filtroClub, setFiltroClub] = useState('Todos')
   const [clubSeleccionado, setClubSeleccionado] = useState(null)
+  const [cargandoClubes, setCargandoClubes] = useState(true)
 
   // COLECCIÓN
   const [coleccion, setColeccion] = useState(() => leerGuardado('fm_coleccion'))
@@ -82,6 +84,52 @@ function App() {
   const [horaJunta, setHoraJunta] = useState('15:00')
   const [lugarJunta, setLugarJunta] = useState('')
   const [confirmoLugar, setConfirmoLugar] = useState(false)
+
+  // CARGAR COMUNIDADES DESDE SUPABASE
+  async function cargarClubes() {
+    const { data, error } = await supabase
+      .from('clubes')
+      .select('*')
+      .order('created_at', { ascending: false })
+
+    if (error) {
+      console.error('Error cargando comunidades:', error)
+      setCargandoClubes(false)
+      return
+    }
+
+    const comunidades = (data || []).map(club => ({
+      ...club,
+      miembros: club.miembros ?? 0,
+      privacidad: club.privacidad === 'Privado' ? 'Privado' : 'Público'
+    }))
+
+    setClubes(comunidades)
+    setCargandoClubes(false)
+  }
+
+  useEffect(() => {
+    cargarClubes()
+
+    const canal = supabase
+      .channel('cambios-comunidades')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'clubes'
+        },
+        () => {
+          cargarClubes()
+        }
+      )
+      .subscribe()
+
+    return () => {
+      supabase.removeChannel(canal)
+    }
+  }, [])
 
   function guardarColeccion(datos) {
     setColeccion(datos)
@@ -113,7 +161,8 @@ function App() {
     setSeccion('Avistamientos')
   }
 
-  function crearClub(e) {
+  // CREAR COMUNIDAD EN SUPABASE
+  async function crearClub(e) {
     e.preventDefault()
 
     if (!nombreClub.trim() || !descripcionClub.trim()) {
@@ -121,21 +170,46 @@ function App() {
       return
     }
 
+    const { data: { user }, error: errorUsuario } =
+      await supabase.auth.getUser()
+
+    if (errorUsuario || !user) {
+      alert('Debes iniciar sesión para crear una comunidad.')
+      setSeccion('Perfil')
+      return
+    }
+
+    const { data, error } = await supabase
+      .from('clubes')
+      .insert({
+        nombre: nombreClub.trim(),
+        region: regionClub,
+        descripcion: descripcionClub.trim(),
+        privacidad: privacidadClub,
+        created_by: user.id
+      })
+      .select()
+      .single()
+
+    if (error) {
+      console.error('Error creando comunidad:', error)
+      alert('No se pudo crear la comunidad: ' + error.message)
+      return
+    }
+
     const nuevoClub = {
-      id: Date.now(),
-      nombre: nombreClub.trim(),
-      region: regionClub,
-      descripcion: descripcionClub.trim(),
-      privacidad: privacidadClub,
+      ...data,
       miembros: 1
     }
 
-    setClubes([nuevoClub, ...clubes])
-    setMisClubes([...misClubes, nuevoClub.id])
+    setClubes(prev => [nuevoClub, ...prev])
+    setMisClubes(prev => [...prev, nuevoClub.id])
     setNombreClub('')
     setDescripcionClub('')
     setMostrarCrear(false)
     setClubSeleccionado(nuevoClub)
+
+    alert('¡Comunidad creada y guardada online!')
   }
 
   function unirseClub(club) {
@@ -268,8 +342,8 @@ function App() {
 
   const clubesFiltrados = clubes.filter(club => {
     const coincideBusqueda =
-      club.nombre.toLowerCase().includes(busquedaClub.toLowerCase()) ||
-      club.region.toLowerCase().includes(busquedaClub.toLowerCase())
+      (club.nombre || '').toLowerCase().includes(busquedaClub.toLowerCase()) ||
+      (club.region || '').toLowerCase().includes(busquedaClub.toLowerCase())
 
     const coincideFiltro =
       filtroClub === 'Todos' ||
@@ -513,7 +587,7 @@ function App() {
                   <p>🕒 {junta.hora}</p>
                   <p>🚆 ¿Verán trenes?: {junta.verTren}</p>
                   {junta.verTren === 'Sí' && <p>🚉 Servicio: {junta.servicio}</p>}
-                  <p>📍 {junta.lat.toFixed(4)}, {junta.lng.toFixed(4)}</p>
+                  <p>📍 {Number(junta.lat).toFixed(4)}, {Number(junta.lng).toFixed(4)}</p>
 
                   {juntasUnidas.includes(junta.id) ? (
                     <button className="fm-secondary" disabled>
@@ -795,7 +869,7 @@ function App() {
           </section>
         )}
 
-        {/* CLUBES */}
+        {/* CLUBES CONECTADOS */}
         {seccion === 'Clubes' && (
           <section className="fm-section">
             {clubSeleccionado ? (
@@ -910,40 +984,46 @@ function App() {
                   ))}
                 </div>
 
-                <div className="fm-club-grid">
-                  {clubesFiltrados.map(club => (
-                    <article className="fm-club-card" key={club.id}>
-                      <div className="fm-club-card-icon">🚆</div>
-                      <div className="fm-club-card-content">
-                        <div className="fm-club-tags">
-                          <span>{club.privacidad}</span>
-                          <span>📍 {club.region}</span>
-                        </div>
-                        <h3>{club.nombre}</h3>
-                        <p>{club.descripcion}</p>
-                        <small>👥 {club.miembros} miembros</small>
-                        <button className="fm-primary" onClick={() => setClubSeleccionado(club)}>
-                          Ver comunidad →
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
+                {cargandoClubes ? (
+                  <p className="fm-empty">Cargando comunidades...</p>
+                ) : (
+                  <>
+                    <div className="fm-club-grid">
+                      {clubesFiltrados.map(club => (
+                        <article className="fm-club-card" key={club.id}>
+                          <div className="fm-club-card-icon">🚆</div>
+                          <div className="fm-club-card-content">
+                            <div className="fm-club-tags">
+                              <span>{club.privacidad}</span>
+                              <span>📍 {club.region}</span>
+                            </div>
+                            <h3>{club.nombre}</h3>
+                            <p>{club.descripcion}</p>
+                            <small>👥 {club.miembros} miembros</small>
+                            <button className="fm-primary" onClick={() => setClubSeleccionado(club)}>
+                              Ver comunidad →
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
 
-                {clubesFiltrados.length === 0 && (
-                  <div className="fm-empty fm-clubs-empty">
-                    <span>🚆</span>
-                    <h3>Aún no hay comunidades</h3>
-                    <p>
-                      No hay clubes que coincidan con tu búsqueda.
-                      ¡Puedes crear la primera comunidad de FerroMeet!
-                    </p>
-                    {!mostrarCrear && (
-                      <button className="fm-primary" onClick={() => setMostrarCrear(true)}>
-                        + Crear primera comunidad
-                      </button>
+                    {clubesFiltrados.length === 0 && (
+                      <div className="fm-empty fm-clubs-empty">
+                        <span>🚆</span>
+                        <h3>Aún no hay comunidades</h3>
+                        <p>
+                          No hay clubes que coincidan con tu búsqueda.
+                          ¡Puedes crear la primera comunidad de FerroMeet!
+                        </p>
+                        {!mostrarCrear && (
+                          <button className="fm-primary" onClick={() => setMostrarCrear(true)}>
+                            + Crear primera comunidad
+                          </button>
+                        )}
+                      </div>
                     )}
-                  </div>
+                  </>
                 )}
               </>
             )}
