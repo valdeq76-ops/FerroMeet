@@ -1,32 +1,34 @@
- 
-import { useState } from 'react'
+ import { useState } from 'react'
 import './App.css'
 import Mapa from './Mapa'
 
-const clubesIniciales = [
+// Sin clubes ficticios: la comunidad comienza vacía.
+const clubesIniciales = []
+
+const fotosChile = [
   {
-    id: 1,
-    nombre: 'Ferrocarriles del Maule',
-    region: 'Maule',
-    descripcion: 'Comunidad para aficionados a los trenes y ramales de la Región del Maule.',
-    privacidad: 'Público',
-    miembros: 18
+    titulo: 'Tren TerraSur',
+    lugar: 'Estación Alameda, Santiago',
+    imagen: 'https://commons.wikimedia.org/wiki/Special:FilePath/EFE%20UTS-444.jpg',
+    autor: 'Thyristorchopper',
+    licencia: 'CC BY-SA 3.0',
+    enlace: 'https://commons.wikimedia.org/wiki/File:EFE_UTS-444.jpg'
   },
   {
-    id: 2,
-    nombre: 'Fotografía Ferroviaria de Chile',
-    region: 'Todo Chile',
-    descripcion: 'Comparte y conversa sobre fotografías ferroviarias.',
-    privacidad: 'Público',
-    miembros: 42
+    titulo: 'Locomotora a vapor 709',
+    lugar: 'Museo Ferroviario de Santiago',
+    imagen: 'https://commons.wikimedia.org/wiki/Special:FilePath/Locomotora_de_vapor_709_de_Ferrocarriles_del_Estado._Museo_Ferroviario_de_Santiago._Chile.jpg',
+    autor: 'Carlos Teixidor Cadenas',
+    licencia: 'CC BY 4.0',
+    enlace: 'https://commons.wikimedia.org/wiki/File:Locomotora_de_vapor_709_de_Ferrocarriles_del_Estado._Museo_Ferroviario_de_Santiago._Chile.jpg'
   },
   {
-    id: 3,
-    nombre: 'Amigos de los Ramales',
-    region: 'Todo Chile',
-    descripcion: 'Un espacio para investigar y conversar sobre ramales ferroviarios.',
-    privacidad: 'Privado',
-    miembros: 12
+    titulo: 'Locomotora en Lota',
+    lugar: 'Estación Lota, Región del Biobío',
+    imagen: 'https://commons.wikimedia.org/wiki/Special:FilePath/Locomotora%20en%20Estaci%C3%B3n%20Lota.jpg',
+    autor: 'Trenzando Chile',
+    licencia: 'CC BY-SA 2.0',
+    enlace: 'https://commons.wikimedia.org/wiki/File:Locomotora_en_Estaci%C3%B3n_Lota.jpg'
   }
 ]
 
@@ -45,7 +47,7 @@ function App() {
   const [lugar, setLugar] = useState('')
   const [hora, setHora] = useState('')
 
-  // CLUBES
+  // CLUBES: comienzan vacíos, sin ejemplos ficticios.
   const [clubes, setClubes] = useState(clubesIniciales)
   const [misClubes, setMisClubes] = useState([])
   const [solicitudes, setSolicitudes] = useState([])
@@ -70,6 +72,7 @@ function App() {
 
   // JUNTAS
   const [juntas, setJuntas] = useState(() => leerGuardado('fm_juntas'))
+  const [juntasUnidas, setJuntasUnidas] = useState(() => leerGuardado('fm_juntas_unidas'))
   const [ubicacionSeleccionada, setUbicacionSeleccionada] = useState(null)
   const [mostrarFormularioJunta, setMostrarFormularioJunta] = useState(false)
   const [verTren, setVerTren] = useState('Sí')
@@ -90,6 +93,11 @@ function App() {
     localStorage.setItem('fm_juntas', JSON.stringify(datos))
   }
 
+  function guardarJuntasUnidas(datos) {
+    setJuntasUnidas(datos)
+    localStorage.setItem('fm_juntas_unidas', JSON.stringify(datos))
+  }
+
   function publicar(e) {
     e.preventDefault()
 
@@ -98,11 +106,7 @@ function App() {
       return
     }
 
-    setPosts([
-      { id: Date.now(), tren, lugar, hora },
-      ...posts
-    ])
-
+    setPosts([{ id: Date.now(), tren, lugar, hora }, ...posts])
     setTren('')
     setLugar('')
     setHora('')
@@ -178,7 +182,6 @@ function App() {
     }
 
     guardarColeccion([nuevo, ...coleccion])
-
     setNombreVehiculo('')
     setEmpresaVehiculo('')
     setNumeroVehiculo('')
@@ -236,9 +239,21 @@ function App() {
     alert('¡Junta creada!')
   }
 
+  function solicitarUnirse(id) {
+    if (juntasUnidas.includes(id)) {
+      alert('Ya has solicitado unirte a esta junta.')
+      return
+    }
+
+    guardarJuntasUnidas([...juntasUnidas, id])
+    alert('Solicitud registrada en este dispositivo.')
+  }
+
   function eliminarJunta(id) {
     if (!confirm('¿Eliminar esta junta?')) return
+
     guardarJuntas(juntas.filter(j => j.id !== id))
+    guardarJuntasUnidas(juntasUnidas.filter(juntaId => juntaId !== id))
   }
 
   const menu = [
@@ -265,13 +280,18 @@ function App() {
     return coincideBusqueda && coincideFiltro
   })
 
+  const juntasPublicas = juntas.filter(j => j.publica)
+
   return (
     <div className="fm-layout">
       <aside className="fm-sidebar">
-        <div className="fm-logo" onClick={() => {
-          setSeccion('Inicio')
-          setClubSeleccionado(null)
-        }}>
+        <div
+          className="fm-logo"
+          onClick={() => {
+            setSeccion('Inicio')
+            setClubSeleccionado(null)
+          }}
+        >
           🚆 Ferro<span>Meet</span>
         </div>
 
@@ -310,136 +330,143 @@ function App() {
           </button>
         </header>
 
+        {/* INICIO */}
         {seccion === 'Inicio' && (
-          <section>
-            <div className="fm-welcome">
-              <span className="fm-status">BIENVENIDO A FERROMEET</span>
-              <h1>El mundo ferroviario,<br /><span>en un solo lugar.</span></h1>
-              <p>Comparte fotografías, descubre avistamientos y conecta con otros aficionados al ferrocarril.</p>
-              <button className="fm-primary" onClick={() => setSeccion('Avistamientos')}>
-                Ver publicaciones →
+          <section className="fm-home">
+            <div className="fm-hero">
+              <div className="fm-hero-content">
+                <span className="fm-status">BIENVENIDO A FERROMEET</span>
+                <h1>
+                  El mundo ferroviario,
+                  <br />
+                  <span>en un solo lugar.</span>
+                </h1>
+                <p>
+                  Una comunidad para quienes disfrutan los trenes,
+                  la historia ferroviaria y la fotografía sobre rieles.
+                </p>
+                <div className="fm-hero-actions">
+                  <button className="fm-primary" onClick={() => setSeccion('Avistamientos')}>
+                    Explorar publicaciones →
+                  </button>
+                  <button className="fm-secondary" onClick={() => setSeccion('Mapa')}>
+                    Explorar mapa
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="fm-intro-grid">
+              <div className="fm-intro-card">
+                <span>🚆</span>
+                <h2>¿Qué es FerroMeet?</h2>
+                <p>
+                  FerroMeet es una plataforma creada para reunir a los
+                  aficionados al ferrocarril de Chile en un mismo espacio.
+                  Busca conectar a personas interesadas en los trenes,
+                  sus recorridos, su historia y su fotografía.
+                </p>
+              </div>
+
+              <div className="fm-intro-card">
+                <span>🇨🇱</span>
+                <h2>Ferrocarriles de Chile</h2>
+                <p>
+                  Desde los servicios actuales hasta los antiguos ramales,
+                  estaciones y locomotoras que forman parte de la historia
+                  ferroviaria de nuestro país.
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <h2 className="fm-heading">Descubre FerroMeet</h2>
+              <p className="fm-subheading">
+                Explora las herramientas disponibles en la comunidad.
+              </p>
+
+              <div className="fm-cards">
+                {menu.slice(1, 6).map(item => {
+                  const descripciones = {
+                    Mapa: 'Explora el territorio y consulta el mapa ferroviario.',
+                    Avistamientos: 'Comparte trenes que ya hayas observado.',
+                    Juntas: 'Encuentra y organiza encuentros ferroviarios.',
+                    Clubes: 'Conoce comunidades de aficionados.',
+                    Colección: 'Registra el material ferroviario que fotografíes.'
+                  }
+
+                  return (
+                    <button
+                      key={item.nombre}
+                      className="fm-card"
+                      onClick={() => setSeccion(item.nombre)}
+                    >
+                      <span>{item.icono}</span>
+                      <h3>{item.nombre}</h3>
+                      <p>{descripciones[item.nombre]}</p>
+                      <small>Explorar →</small>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="fm-gallery-heading">
+                <span className="fm-status">FOTOGRAFÍA FERROVIARIA</span>
+                <h2 className="fm-heading">Trenes de Chile</h2>
+                <p>Una pequeña muestra del patrimonio y los ferrocarriles chilenos.</p>
+              </div>
+
+              <div className="fm-gallery">
+                {fotosChile.map(foto => (
+                  <article className="fm-photo-card" key={foto.titulo}>
+                    <img src={foto.imagen} alt={foto.titulo} loading="lazy" />
+                    <div className="fm-photo-info">
+                      <h3>{foto.titulo}</h3>
+                      <p>📍 {foto.lugar}</p>
+                      <div className="fm-photo-credit">
+                        <p>Autor: {foto.autor}</p>
+                        <p>Licencia: {foto.licencia}</p>
+                        <a href={foto.enlace} target="_blank" rel="noreferrer">
+                          Ver fuente y atribución
+                        </a>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+
+            <div className="fm-home-footer">
+              <h2>La comunidad ferroviaria comienza aquí.</h2>
+              <p>
+                Comparte tu pasión por los trenes y descubre a otros aficionados
+                de distintas regiones de Chile.
+              </p>
+              <button className="fm-primary" onClick={() => setSeccion('Clubes')}>
+                Conocer las comunidades →
               </button>
             </div>
 
-            <h2 className="fm-heading">Explorar FerroMeet</h2>
-            <div className="fm-cards">
-              {menu.slice(1, 6).map(item => (
-                <button
-                  key={item.nombre}
-                  className="fm-card"
-                  onClick={() => setSeccion(item.nombre)}
-                >
-                  <span>{item.icono}</span>
-                  <h3>{item.nombre}</h3>
-                  <p>Explora esta sección de FerroMeet.</p>
-                  <small>Entrar →</small>
-                </button>
-              ))}
-            </div>
+            <p className="fm-footer-text">FerroMeet · Comunidad ferroviaria de Chile</p>
           </section>
         )}
 
+        {/* MAPA */}
         {seccion === 'Mapa' && (
           <section>
             <Mapa
-              juntas={juntas.filter(j => j.publica)}
+              juntas={juntasPublicas}
               onSeleccionarUbicacion={seleccionarUbicacion}
+              onUnirseJunta={solicitarUnirse}
+              onVerJuntas={() => setSeccion('Juntas')}
+              modoJuntas={false}
             />
-
-            {mostrarFormularioJunta && (
-              <div className="fm-modal-overlay">
-                <form className="fm-form fm-junta-form" onSubmit={crearJunta}>
-                  <button
-                    type="button"
-                    className="fm-close"
-                    onClick={() => setMostrarFormularioJunta(false)}
-                  >
-                    ✕
-                  </button>
-
-                  <h1>Crear una junta</h1>
-                  <p>Has seleccionado un punto en el mapa.</p>
-
-                  <div className="fm-location-preview">
-                    📍 {ubicacionSeleccionada?.lat.toFixed(5)}, {ubicacionSeleccionada?.lng.toFixed(5)}
-                  </div>
-
-                  <label>Nombre del lugar público</label>
-                  <input
-                    value={lugarJunta}
-                    onChange={e => setLugarJunta(e.target.value)}
-                    placeholder="Ej. Plaza pública, parque..."
-                  />
-
-                  <label>¿Verás algún tren?</label>
-                  <select value={verTren} onChange={e => setVerTren(e.target.value)}>
-                    <option>Sí</option>
-                    <option>No</option>
-                  </select>
-
-                  {verTren === 'Sí' && (
-                    <>
-                      <label>¿Qué servicio ferroviario esperas observar?</label>
-                      <input
-                        value={servicioJunta}
-                        onChange={e => setServicioJunta(e.target.value)}
-                        placeholder="Ej. Servicio Santiago–Chillán"
-                      />
-                      <small>Escribe el servicio según el itinerario oficial. Aún no está conectada la lista de EFE.</small>
-                    </>
-                  )}
-
-                  <label>¿Quieres hacer la junta pública?</label>
-                  <select value={publicaJunta} onChange={e => setPublicaJunta(e.target.value)}>
-                    <option value="Sí">Sí, pública</option>
-                    <option value="No">No, privada</option>
-                  </select>
-
-                  <label>Fecha</label>
-                  <input
-                    type="date"
-                    value={fechaJunta}
-                    onChange={e => setFechaJunta(e.target.value)}
-                    required
-                  />
-
-                  <label>Hora</label>
-                  <input
-                    type="time"
-                    value={horaJunta}
-                    onChange={e => setHoraJunta(e.target.value)}
-                    required
-                  />
-
-                  <label className="fm-confirm-label">
-                    <input
-                      type="checkbox"
-                      checked={confirmoLugar}
-                      onChange={e => setConfirmoLugar(e.target.checked)}
-                    />
-                    Confirmo que es un lugar público y autorizado para reunirse.
-                  </label>
-
-                  <p className="fm-safety-note">
-                    No uses domicilios particulares, vías, andenes restringidos ni terrenos ferroviarios cerrados. Para encuentros con personas que no conoces, prioriza lugares concurridos y ve acompañado de un adulto de confianza.
-                  </p>
-
-                  <button className="fm-primary" type="submit">
-                    Publicar junta
-                  </button>
-                  <button
-                    className="fm-secondary"
-                    type="button"
-                    onClick={() => setMostrarFormularioJunta(false)}
-                  >
-                    Cancelar
-                  </button>
-                </form>
-              </div>
-            )}
           </section>
         )}
 
+        {/* JUNTAS */}
         {seccion === 'Juntas' && (
           <section className="fm-section">
             <div className="fm-clubs-heading">
@@ -447,48 +474,183 @@ function App() {
                 <h1>Juntas ferroviarias</h1>
                 <p>Encuentra encuentros organizados por la comunidad.</p>
               </div>
-              <button className="fm-primary" onClick={() => setSeccion('Mapa')}>
-                + Crear junta en el mapa
-              </button>
             </div>
 
-            {juntas.length === 0 && (
-              <p className="fm-empty">Todavía no hay juntas. ¡Puedes crear la primera!</p>
+            <div className="fm-juntas-map">
+              <h2>📍 Organizar una junta</h2>
+              <p>
+                En el móvil, toca el punto exacto del mapa donde quieres reunirte.
+                En PC, puedes usar el clic derecho en la sección Mapa.
+              </p>
+              <Mapa
+                juntas={juntasPublicas}
+                modoJuntas={true}
+                onSeleccionarUbicacion={seleccionarUbicacion}
+                onUnirseJunta={solicitarUnirse}
+                onVerJuntas={() => setSeccion('Juntas')}
+              />
+            </div>
+
+            <div className="fm-clubs-heading">
+              <div>
+                <h2>Juntas disponibles</h2>
+                <p>Selecciona una junta para ver sus detalles y solicitar unirte.</p>
+              </div>
+            </div>
+
+            {juntasPublicas.length === 0 && (
+              <p className="fm-empty">
+                Todavía no hay juntas públicas. ¡Puedes crear la primera!
+              </p>
             )}
 
             <div className="fm-juntas-grid">
-              {juntas.map(junta => (
+              {juntasPublicas.map(junta => (
                 <article className="fm-junta-card" key={junta.id}>
-                  <span className="fm-status">
-                    {junta.publica ? '🌐 PÚBLICA' : '🔒 PRIVADA'}
-                  </span>
+                  <span className="fm-status">🌐 PÚBLICA</span>
                   <h3>{junta.lugar}</h3>
                   <p>📅 {junta.fecha}</p>
                   <p>🕒 {junta.hora}</p>
-                  <p>🚆 ¿Verá trenes?: {junta.verTren}</p>
+                  <p>🚆 ¿Verán trenes?: {junta.verTren}</p>
                   {junta.verTren === 'Sí' && <p>🚉 Servicio: {junta.servicio}</p>}
                   <p>📍 {junta.lat.toFixed(4)}, {junta.lng.toFixed(4)}</p>
+
+                  {juntasUnidas.includes(junta.id) ? (
+                    <button className="fm-secondary" disabled>
+                      Solicitud registrada
+                    </button>
+                  ) : (
+                    <button className="fm-primary" onClick={() => solicitarUnirse(junta.id)}>
+                      Solicitar unirme
+                    </button>
+                  )}
+
                   <button
                     className="fm-secondary"
-                    onClick={() => {
-                      setUbicacionSeleccionada({ lat: junta.lat, lng: junta.lng })
-                      setSeccion('Mapa')
-                    }}
+                    onClick={() => setUbicacionSeleccionada({
+                      lat: junta.lat,
+                      lng: junta.lng
+                    })}
                   >
-                    Ver en el mapa
+                    Ver ubicación
                   </button>
-                  <button
-                    className="fm-delete"
-                    onClick={() => eliminarJunta(junta.id)}
-                  >
+
+                  <button className="fm-delete" onClick={() => eliminarJunta(junta.id)}>
                     Eliminar
                   </button>
                 </article>
               ))}
             </div>
+
+            {juntas.some(j => !j.publica) && (
+              <div className="fm-empty">
+                <h3>🔒 Tus juntas privadas</h3>
+                <p>Estas juntas solo aparecen en este navegador por ahora.</p>
+                {juntas.filter(j => !j.publica).map(junta => (
+                  <article key={junta.id}>
+                    <strong>{junta.lugar}</strong>
+                    <p>{junta.fecha} · {junta.hora}</p>
+                    <button className="fm-delete" onClick={() => eliminarJunta(junta.id)}>
+                      Eliminar
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
           </section>
         )}
 
+        {/* FORMULARIO DE JUNTA */}
+        {mostrarFormularioJunta && (
+          <div className="fm-modal-overlay">
+            <form className="fm-form fm-junta-form" onSubmit={crearJunta}>
+              <button
+                type="button"
+                className="fm-close"
+                onClick={() => {
+                  setMostrarFormularioJunta(false)
+                  setUbicacionSeleccionada(null)
+                }}
+              >
+                ✕
+              </button>
+
+              <h1>Crear una junta</h1>
+              <p>Has seleccionado un punto en el mapa.</p>
+
+              <div className="fm-location-preview">
+                📍 {ubicacionSeleccionada?.lat.toFixed(5)}, {ubicacionSeleccionada?.lng.toFixed(5)}
+              </div>
+
+              <label>Nombre del lugar público</label>
+              <input
+                value={lugarJunta}
+                onChange={e => setLugarJunta(e.target.value)}
+                placeholder="Ej. Plaza pública, parque..."
+                required
+              />
+
+              <label>¿Verás algún tren?</label>
+              <select value={verTren} onChange={e => setVerTren(e.target.value)}>
+                <option>Sí</option>
+                <option>No</option>
+              </select>
+
+              {verTren === 'Sí' && (
+                <>
+                  <label>¿Qué servicio ferroviario esperas observar?</label>
+                  <input
+                    value={servicioJunta}
+                    onChange={e => setServicioJunta(e.target.value)}
+                    placeholder="Ej. Servicio Santiago–Chillán"
+                  />
+                  <small>Escribe el servicio según el itinerario oficial. Aún no está conectada la lista de EFE.</small>
+                </>
+              )}
+
+              <label>¿Quieres hacer la junta pública?</label>
+              <select value={publicaJunta} onChange={e => setPublicaJunta(e.target.value)}>
+                <option value="Sí">Sí, pública</option>
+                <option value="No">No, privada</option>
+              </select>
+
+              <label>Fecha</label>
+              <input type="date" value={fechaJunta} onChange={e => setFechaJunta(e.target.value)} required />
+
+              <label>Hora</label>
+              <input type="time" value={horaJunta} onChange={e => setHoraJunta(e.target.value)} required />
+
+              <label className="fm-confirm-label">
+                <input
+                  type="checkbox"
+                  checked={confirmoLugar}
+                  onChange={e => setConfirmoLugar(e.target.checked)}
+                />
+                Confirmo que es un lugar público y autorizado para reunirse.
+              </label>
+
+              <p className="fm-safety-note">
+                No uses domicilios particulares, vías, andenes restringidos ni terrenos ferroviarios cerrados.
+                Para encuentros con personas que no conoces, prioriza lugares concurridos y ve acompañado
+                de un adulto de confianza.
+              </p>
+
+              <button className="fm-primary" type="submit">Publicar junta</button>
+              <button
+                className="fm-secondary"
+                type="button"
+                onClick={() => {
+                  setMostrarFormularioJunta(false)
+                  setUbicacionSeleccionada(null)
+                }}
+              >
+                Cancelar
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* AVISTAMIENTOS */}
         {seccion === 'Avistamientos' && (
           <section className="fm-section">
             <h1>Avistamientos ferroviarios</h1>
@@ -512,6 +674,7 @@ function App() {
           </section>
         )}
 
+        {/* PUBLICAR */}
         {seccion === 'Publicar' && (
           <section className="fm-section">
             <h1>Nuevo avistamiento</h1>
@@ -521,19 +684,22 @@ function App() {
                 placeholder="¿Qué tren pasó?"
                 value={tren}
                 onChange={e => setTren(e.target.value)}
+                required
               />
               <input
                 placeholder="¿Dónde pasó?"
                 value={lugar}
                 onChange={e => setLugar(e.target.value)}
+                required
               />
               <label>Hora del avistamiento</label>
-              <input type="time" value={hora} onChange={e => setHora(e.target.value)} />
+              <input type="time" value={hora} onChange={e => setHora(e.target.value)} required />
               <button className="fm-primary" type="submit">Publicar</button>
             </form>
           </section>
         )}
 
+        {/* COLECCIÓN */}
         {seccion === 'Colección' && (
           <section className="fm-section">
             <div className="fm-clubs-heading">
@@ -571,7 +737,7 @@ function App() {
                 <input
                   value={numeroVehiculo}
                   onChange={e => setNumeroVehiculo(e.target.value)}
-                  placeholder="Ej.  la identificación visible"
+                  placeholder="Ej. identificación visible"
                 />
 
                 <label>Empresa ferroviaria</label>
@@ -605,9 +771,7 @@ function App() {
             <div className="fm-collection-grid">
               {coleccion.map(item => (
                 <article className="fm-collection-card" key={item.id}>
-                  {item.foto && (
-                    <img src={item.foto} alt={item.nombre} />
-                  )}
+                  {item.foto && <img src={item.foto} alt={item.nombre} />}
                   <div>
                     <span className="fm-status">{item.tipo}</span>
                     <h3>{item.nombre}</h3>
@@ -631,6 +795,7 @@ function App() {
           </section>
         )}
 
+        {/* CLUBES */}
         {seccion === 'Clubes' && (
           <section className="fm-section">
             {clubSeleccionado ? (
@@ -688,17 +853,30 @@ function App() {
                   <form className="fm-form fm-create-club" onSubmit={crearClub}>
                     <h2>Crear una comunidad</h2>
                     <label>Nombre del club</label>
-                    <input value={nombreClub} onChange={e => setNombreClub(e.target.value)} placeholder="Ej. Amigos del Tren del Maule" />
+                    <input
+                      value={nombreClub}
+                      onChange={e => setNombreClub(e.target.value)}
+                      placeholder="Ej. Amigos del Tren del Maule"
+                      required
+                    />
 
                     <label>Región</label>
                     <select value={regionClub} onChange={e => setRegionClub(e.target.value)}>
-                      {['Todo Chile', 'Arica y Parinacota', 'Tarapacá', 'Antofagasta', 'Atacama', 'Coquimbo', 'Valparaíso', 'Metropolitana', "O'Higgins", 'Maule', 'Ñuble', 'Biobío', 'La Araucanía', 'Los Ríos', 'Los Lagos'].map(region => (
-                        <option key={region}>{region}</option>
-                      ))}
+                      {[
+                        'Todo Chile', 'Arica y Parinacota', 'Tarapacá',
+                        'Antofagasta', 'Atacama', 'Coquimbo', 'Valparaíso',
+                        'Metropolitana', "O'Higgins", 'Maule', 'Ñuble',
+                        'Biobío', 'La Araucanía', 'Los Ríos', 'Los Lagos'
+                      ].map(region => <option key={region}>{region}</option>)}
                     </select>
 
                     <label>Descripción</label>
-                    <textarea value={descripcionClub} onChange={e => setDescripcionClub(e.target.value)} rows="4" />
+                    <textarea
+                      value={descripcionClub}
+                      onChange={e => setDescripcionClub(e.target.value)}
+                      rows="4"
+                      required
+                    />
 
                     <label>Privacidad</label>
                     <select value={privacidadClub} onChange={e => setPrivacidadClub(e.target.value)}>
@@ -707,7 +885,9 @@ function App() {
                     </select>
 
                     <button className="fm-primary" type="submit">Crear comunidad</button>
-                    <button className="fm-secondary" type="button" onClick={() => setMostrarCrear(false)}>Cancelar</button>
+                    <button className="fm-secondary" type="button" onClick={() => setMostrarCrear(false)}>
+                      Cancelar
+                    </button>
                   </form>
                 )}
 
@@ -720,7 +900,11 @@ function App() {
 
                 <div className="fm-club-filters">
                   {['Todos', 'Mis clubes', 'Públicos', 'Privados'].map(filtro => (
-                    <button key={filtro} className={filtroClub === filtro ? 'selected' : ''} onClick={() => setFiltroClub(filtro)}>
+                    <button
+                      key={filtro}
+                      className={filtroClub === filtro ? 'selected' : ''}
+                      onClick={() => setFiltroClub(filtro)}
+                    >
                       {filtro}
                     </button>
                   ))}
@@ -744,18 +928,36 @@ function App() {
                       </div>
                     </article>
                   ))}
-                  {clubesFiltrados.length === 0 && <p className="fm-empty">No se encontraron clubes.</p>}
                 </div>
+
+                {clubesFiltrados.length === 0 && (
+                  <div className="fm-empty fm-clubs-empty">
+                    <span>🚆</span>
+                    <h3>Aún no hay comunidades</h3>
+                    <p>
+                      No hay clubes que coincidan con tu búsqueda.
+                      ¡Puedes crear la primera comunidad de FerroMeet!
+                    </p>
+                    {!mostrarCrear && (
+                      <button className="fm-primary" onClick={() => setMostrarCrear(true)}>
+                        + Crear primera comunidad
+                      </button>
+                    )}
+                  </div>
+                )}
               </>
             )}
           </section>
         )}
 
+        {/* PERFIL */}
         {seccion === 'Perfil' && (
           <section className="fm-section">
             <h1>Tu perfil</h1>
             <p>Tu espacio personal dentro de FerroMeet.</p>
-            <p className="fm-empty">El registro y el inicio de sesión estarán disponibles cuando conectemos las cuentas.</p>
+            <p className="fm-empty">
+              El registro y el inicio de sesión estarán disponibles cuando conectemos las cuentas.
+            </p>
           </section>
         )}
       </main>

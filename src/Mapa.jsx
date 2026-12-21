@@ -1,4 +1,4 @@
- 
+  
 import { useState, useEffect } from 'react'
 import {
   MapContainer,
@@ -10,13 +10,24 @@ import {
   Popup
 } from 'react-leaflet'
 
+import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 
-function CambiarVista({ centro, zoom }) {
+// Corrige los iconos predeterminados de Leaflet
+delete L.Icon.Default.prototype._getIconUrl
+
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png',
+  iconUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png',
+  shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png'
+})
+
+function ActualizarMapa({ centro, zoom }) {
   const map = useMap()
 
   useEffect(() => {
-    map.flyTo(centro, zoom, { duration: 1.2 })
+    map.setView(centro, zoom)
+    setTimeout(() => map.invalidateSize(), 200)
   }, [centro, zoom, map])
 
   return null
@@ -42,7 +53,7 @@ function InteraccionesMapa({
     contextmenu(e) {
       e.originalEvent.preventDefault()
 
-      if (!esMovil) {
+      if (!esMovil && modoJuntas) {
         setMenu({
           lat: e.latlng.lat,
           lng: e.latlng.lng
@@ -68,7 +79,6 @@ export default function Mapa({
 
   useEffect(() => {
     const consulta = window.matchMedia('(pointer: coarse)')
-
     const actualizar = () => setEsMovil(consulta.matches)
 
     actualizar()
@@ -78,7 +88,7 @@ export default function Mapa({
   }, [])
 
   const regiones = {
-    Chile: [-30.5, -71],
+    Chile: [-35.5, -71],
     Arica: [-18.48, -70.32],
     Tarapaca: [-20.21, -70.14],
     Antofagasta: [-23.65, -70.4],
@@ -146,9 +156,7 @@ export default function Mapa({
 
         <select
           value={region}
-          onChange={e => {
-            setRegion(e.target.value)
-          }}
+          onChange={e => setRegion(e.target.value)}
         >
           {Object.keys(regiones).map(nombre => (
             <option key={nombre} value={nombre}>
@@ -161,7 +169,7 @@ export default function Mapa({
       {modoJuntas && (
         <p className="fm-map-help">
           {esMovil
-            ? '📍 Toca el punto exacto donde quieres reunirte.'
+            ? '📍 Toca el punto donde quieres reunirte.'
             : '🖱️ Clic derecho para crear una junta o consultar las existentes.'}
         </p>
       )}
@@ -169,10 +177,18 @@ export default function Mapa({
       <MapContainer
         center={centro}
         zoom={zoom}
+        minZoom={4}
+        maxZoom={19}
         scrollWheelZoom={true}
         className="ferromeet-map"
+        style={{
+          height: '600px',
+          width: '100%',
+          minHeight: '400px',
+          background: '#e5e7eb'
+        }}
       >
-        <CambiarVista centro={centro} zoom={zoom} />
+        <ActualizarMapa centro={centro} zoom={zoom} />
 
         <InteraccionesMapa
           modoJuntas={modoJuntas}
@@ -186,6 +202,7 @@ export default function Mapa({
             <TileLayer
               attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
               url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+              maxZoom={19}
             />
           </LayersControl.BaseLayer>
 
@@ -193,14 +210,16 @@ export default function Mapa({
             <TileLayer
               attribution="Map data: OpenStreetMap contributors"
               url="https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png"
+              maxZoom={17}
             />
           </LayersControl.BaseLayer>
 
           <LayersControl.Overlay checked name="Infraestructura ferroviaria">
             <TileLayer
-              attribution="Map data © OpenStreetMap contributors | Map style © OpenRailwayMap"
+              attribution="Map data © OpenStreetMap contributors | OpenRailwayMap"
               url="https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png"
               subdomains="abc"
+              maxZoom={19}
             />
           </LayersControl.Overlay>
         </LayersControl>
@@ -252,10 +271,12 @@ export default function Mapa({
                 ➕ Crear junta aquí
               </button>
 
-              <button onClick={() => {
-                setMenu(null)
-                onVerJuntas()
-              }}>
+              <button
+                onClick={() => {
+                  setMenu(null)
+                  onVerJuntas()
+                }}
+              >
                 👥 Ver juntas y unirse
               </button>
             </div>
